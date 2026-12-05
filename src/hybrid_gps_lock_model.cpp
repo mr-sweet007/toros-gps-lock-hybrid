@@ -536,7 +536,7 @@ HybridCommand HybridGpsLockModel::step(const OwnState& own, bool in_guided_mode,
   const double alpha_r = dt / (cfg_.roll_filter_tau_s + dt);
   roll_filt_rad_ += alpha_r * (raw_roll - roll_filt_rad_);
 
-  // --- 8. Hiz ve TECS Ongorulu Irtifa Komutu (2 Hz) ---
+  // --- 8. Kademeli Erken Frenlemeli Hiz ve TECS Ongorulu Irtifa Komutu (2 Hz) ---
   double speed_cmd = cfg_.competition.max_speed_ms;
   if (range_2d > cfg_.far_distance_m) {
     speed_cmd = cfg_.competition.max_speed_ms;
@@ -544,9 +544,12 @@ HybridCommand HybridGpsLockModel::step(const OwnState& own, bool in_guided_mode,
     speed_cmd = cfg_.competition.min_speed_ms;
   } else if (range_2d < 2.0 * follow_dist) {
     const double tgt_air_along = tgt_air_vn * ux + tgt_air_ve * uy;
-    speed_cmd = tgt_air_along + cfg_.speed_gain * (along - follow_dist);
+    const double brake_damp = (closing_rate > 2.0) ? (0.35 * (closing_rate - 2.0)) : 0.0;
+    speed_cmd = tgt_air_along + cfg_.speed_gain * (along - follow_dist) - brake_damp;
   } else {
-    speed_cmd = std::hypot(tgt_air_vn, tgt_air_ve) + cfg_.speed_gain * (range_2d - follow_dist);
+    // 40..110 m arasinda kademeli erken frenleme (yuksek hizli ucaklarin hedefi asmasini onler)
+    const double approach_gain = 0.12;
+    speed_cmd = std::hypot(tgt_air_vn, tgt_air_ve) + approach_gain * (range_2d - follow_dist);
   }
   if (std::fabs(roll_filt_rad_) > kHardTurnRollRad) {
     speed_cmd = std::max(speed_cmd, cfg_.turn_min_airspeed_ms);
