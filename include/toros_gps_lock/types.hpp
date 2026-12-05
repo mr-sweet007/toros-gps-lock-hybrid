@@ -16,6 +16,9 @@ struct OwnState {
   double roll_deg{0.0};      // -90 .. +90
   double groundspeed_ms{0.0};
   double airspeed_ms{0.0};
+  double vn_ms{0.0};         // NED Kuzey yer hizi (tam 2B ruzgar kestirimi icin)
+  double ve_ms{0.0};         // NED Dogu yer hizi (tam 2B ruzgar kestirimi icin)
+  bool has_vel_ne{false};    // true ise vn_ms/ve_ms kullanilir
   double timestamp_sec{0.0};
   bool valid{false};
 };

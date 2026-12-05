@@ -120,6 +120,30 @@ void AdaptiveAirMassPredictor::addMeasurement(const EnemyTelemetry& pkt, double 
 
   auto [n, e] = geo::llaToLocalNe(ref_lat_deg, ref_lon_deg, pkt.iha_enlem, pkt.iha_boylam);
 
+  // Kinematik Aykiri Veri Kapisi (Outlier Gate):
+  // Tek pakette fiziksel olarak imkansiz yatay veya dikey (orn. 70m -> 30m) sicramayi reddet.
+  if (have_) {
+    const double dt_gate = t_meas - cur_.t_meas;
+    if (dt_gate > 0.05) {
+      double pn = 0.0, pe = 0.0, pa = 0.0, pvn = 0.0, pve = 0.0, ph = 0.0;
+      extrapolate(cur_, t_meas, pn, pe, pa, pvn, pve, ph);
+      const double horiz_jump = std::hypot(n - pn, e - pe);
+      const double vert_jump = std::fabs(pkt.iha_irtifa - pa);
+      const double max_horiz = cfg_.max_horiz_speed_ms * dt_gate + cfg_.outlier_pos_margin_m;
+      const double max_vert = cfg_.max_vert_speed_ms * dt_gate + cfg_.outlier_alt_margin_m;
+      if (horiz_jump > max_horiz || vert_jump > max_vert) {
+        ++consecutive_outliers_;
+        if (consecutive_outliers_ < std::max(1, cfg_.outlier_confirm_count)) {
+          ++rejected_outliers_;
+          return;  // Bozuk/sacma olcumu reddet, onceki tahminden devam et
+        }
+        consecutive_outliers_ = 0;  // Art arda tutarli yeni konum geldi -> kabul et
+      } else {
+        consecutive_outliers_ = 0;
+      }
+    }
+  }
+
   // Yer hizindan hava hizina gecis (ayni hava kutlesinde ucus)
   const double course = geo::degToRad(pkt.iha_yonelme);
   const double gs = std::max(pkt.iha_hizi, 1.0);
@@ -247,6 +271,14 @@ void HybridGpsLockModel::resetController(double current_roll_rad) {
   avoiding_ = false;
 }
 
+uint64_t HybridGpsLockModel::totalRejectedOutliers() const {
+  uint64_t total = 0;
+  for (const auto& kv : predictors_) {
+    total += kv.second.rejectedOutlierCount();
+  }
+  return total;
+}
+
 double HybridGpsLockModel::computeCameraIdealRange() const {
   const double half_hfov_rad = geo::degToRad(cfg_.competition.camera_hfov_deg * 0.5);
   const double denom = 2.0 * cfg_.competition.desired_frame_coverage * std::tan(half_hfov_rad);
@@ -325,12 +357,12 @@ HybridCommand HybridGpsLockModel::step(const OwnState& own, bool in_guided_mode,
     return cmd;
   }
 
-  // --- 2. Ruzgar Kestirimi (havadayken 5 s alcak geciren filtre) ---
+  // --- 2. Tam 2B Ruzgar Kestirimi (havadayken 5 s alcak geciren filtre) ---
   const double own_hdg_rad = geo::degToRad(own.heading_deg);
-  const double own_gs = own.groundspeed_ms;
+  const double own_gs = own.has_vel_ne ? std::hypot(own.vn_ms, own.ve_ms) : own.groundspeed_ms;
   const double own_as = (own.airspeed_ms > 1.0) ? own.airspeed_ms : own_gs;
-  const double own_vn = own_gs * std::cos(own_hdg_rad);
-  const double own_ve = own_gs * std::sin(own_hdg_rad);
+  const double own_vn = own.has_vel_ne ? own.vn_ms : (own_gs * std::cos(own_hdg_rad));
+  const double own_ve = own.has_vel_ne ? own.ve_ms : (own_gs * std::sin(own_hdg_rad));
   if (own.alt_rel_m >= 25.0 && own_as >= kMinGuidanceSpeed) {
     const double w_inst_n = own_vn - own_as * std::cos(own_hdg_rad);
     const double w_inst_e = own_ve - own_as * std::sin(own_hdg_rad);

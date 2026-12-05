@@ -36,6 +36,13 @@ struct HybridConfig {
   double error_decay_alpha{0.08};      // Belirsizlik azalirken yavas sonum
   double max_uncertainty_m{45.0};
 
+  // --- Kinematik Aykiri Veri Kapisi (Outlier Rejection / Glitch Korumasi) ---
+  double max_horiz_speed_ms{55.0};     // Fiziksel yatay hiz ust siniri [m/s]
+  double max_vert_speed_ms{15.0};      // Fiziksel dikey hiz ust siniri [m/s]
+  double outlier_pos_margin_m{20.0};   // Yatay GPS gurultu payi [m]
+  double outlier_alt_margin_m{12.0};   // Dikey irtifa gurultu payi [m]
+  int outlier_confirm_count{2};        // Art arda 2 tutarli paket gelirse kabul et
+
   // --- Yanal Gudum: Modifiye L1 + Sonumlu LOS + Dogrudan Yatis ---
   double l1_min_m{38.0};               // Duz ucus S-salinimini onleyen taban L1
   double l1_max_m{120.0};
@@ -109,6 +116,7 @@ class AdaptiveAirMassPredictor {
   bool hasData() const { return have_; }
   double lastRxTime() const { return last_rx_sec_; }
   double lastMeasTime() const { return have_ ? cur_.t_meas : -1e9; }
+  uint64_t rejectedOutlierCount() const { return rejected_outliers_; }
 
   static void propagateArc(double& n, double& e, double& heading,
                            double speed, double omega, double dt);
@@ -146,6 +154,8 @@ class AdaptiveAirMassPredictor {
   double jump_n_{0.0};
   double jump_e_{0.0};
   double t_jump_{-1e9};
+  int consecutive_outliers_{0};
+  uint64_t rejected_outliers_{0};
 };
 
 /// Birlesik Hibrit GPS Lock Motoru:
@@ -165,6 +175,7 @@ class HybridGpsLockModel {
 
   int32_t lockedTargetId() const { return selector_.currentTargetId(); }
   int32_t lastCompletedLockTeamId() const { return selector_.lastCompletedTeamId(); }
+  uint64_t totalRejectedOutliers() const;
 
  private:
   double computeClosestApproach(const OwnState& own, double own_n, double own_e,

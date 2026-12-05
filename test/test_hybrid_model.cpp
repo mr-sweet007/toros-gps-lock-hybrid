@@ -129,6 +129,72 @@ void testHybridHeadOnTriggersSeparation() {
   std::cout << "[PASS] testHybridHeadOnTriggersSeparation\n";
 }
 
+void testHybridOutlierGateRejects70To30Glitch() {
+  HybridConfig cfg{};
+  cfg.competition.own_team_id = 1;
+  HybridGpsLockModel model(cfg);
+
+  OwnState own{};
+  own.lat_deg = 40.0;
+  own.lon_deg = 29.0;
+  own.alt_rel_m = 70.0;
+  own.heading_deg = 0.0;
+  own.groundspeed_ms = 16.0;
+  own.airspeed_ms = 16.0;
+  own.valid = true;
+
+  auto [t1_lat, t1_lon] = geo::localNeToLla(40.0, 29.0, 60.0, 0.0);
+  auto [t2_lat, t2_lon] = geo::localNeToLla(40.0, 29.0, 76.0, 0.0);
+
+  model.step(own, true, 1.0, 0.05);
+  model.updateEnemies({EnemyTelemetry{2, t1_lat, t1_lon, 70.0, 0.0, 0.0, 0.0, 16.0, 100}}, 1.0);
+  auto cmd1 = model.step(own, true, 1.05, 0.05);
+  assert(std::fabs(cmd1.alt_cmd_rel_m - 70.0) < 2.0);
+
+  // 1 sn sonra bozuk paket: irtifa bir anda 70 m -> 30 m dusuyor!
+  model.updateEnemies({EnemyTelemetry{2, t2_lat, t2_lon, 30.0, 0.0, 0.0, 0.0, 16.0, 100}}, 2.0);
+  auto cmd_glitch = model.step(own, true, 2.05, 0.05);
+  assert(model.totalRejectedOutliers() == 1);
+  // Sacma 30 m verisi reddedildigi icin komut hala ~70 m civarinda kalmali!
+  assert(cmd_glitch.alt_cmd_rel_m > 60.0);
+  std::cout << "[PASS] testHybridOutlierGateRejects70To30Glitch\n";
+}
+
+void testHybrid2dCrosswindEstimation() {
+  HybridConfig cfg{};
+  cfg.competition.own_team_id = 1;
+  HybridGpsLockModel model(cfg);
+
+  OwnState own{};
+  own.lat_deg = 40.0;
+  own.lon_deg = 29.0;
+  own.alt_rel_m = 65.0;
+  own.heading_deg = 0.0;       // Burun kuzeye bakiyor
+  own.airspeed_ms = 16.0;      // Hava hizi kuzeye 16 m/s
+  own.vn_ms = 16.0;
+  own.ve_ms = 5.0;             // Doguya 5 m/s yan ruzgar suruklenmesi!
+  own.groundspeed_ms = std::hypot(16.0, 5.0);
+  own.has_vel_ne = true;
+  own.valid = true;
+
+  auto [t_lat, t_lon] = geo::localNeToLla(40.0, 29.0, 100.0, 0.0);
+  model.step(own, true, 1.0, 0.05);
+  model.updateEnemies({EnemyTelemetry{2, t_lat, t_lon, 65.0, 0.0, 0.0, 0.0, 16.0, 100}}, 1.0);
+
+  HybridCommand cmd{};
+  for (int i = 0; i < 200; ++i) {
+    cmd = model.step(own, true, 1.05 + i * 0.05, 0.05);
+    if (i % 20 == 0) {
+      model.updateEnemies({EnemyTelemetry{2, t_lat, t_lon, 65.0, 0.0, 0.0, 0.0, 16.0, 100}},
+                          1.05 + i * 0.05);
+    }
+  }
+  // 10 saniye sonra yan ruzgar (wind_e_ms) ~5.0 m/s'ye yakinsamali
+  assert(cmd.wind_e_ms > 4.0 && cmd.wind_e_ms < 5.5);
+  assert(std::fabs(cmd.wind_n_ms) < 0.5);
+  std::cout << "[PASS] testHybrid2dCrosswindEstimation\n";
+}
+
 }  // namespace
 
 int main() {
@@ -136,6 +202,8 @@ int main() {
   testHybridPilotOverrideAndGeofence();
   testHybridSteadyTailNoFalseSeparation();
   testHybridHeadOnTriggersSeparation();
+  testHybridOutlierGateRejects70To30Glitch();
+  testHybrid2dCrosswindEstimation();
   std::cout << "Tum hibrit model testleri basariyla gecti!\n";
   return 0;
 }
