@@ -479,16 +479,25 @@ HybridCommand HybridGpsLockModel::step(const OwnState& own, bool in_guided_mode,
     raw_roll = std::clamp(std::atan(v_air * omega / kGravity), -roll_max_rad, roll_max_rad);
   }
 
-  // --- 7. Belirsizlik Payli 4 s CPA + Kilitli Dikey/Yanal Carpisma Onleme ---
+  // --- 7. Belirsizlik Payli 3 s CPA + Kuyruk / Kafa-Kafaya Ayrimli Carpisma Onleme ---
   const double cpa_dist = computeClosestApproach(own, own_n, own_e, pred_it->second, now_sec);
   const double margin = cfg_.separation_uncertainty_gain * excess_unc;
   const double worst_dist = std::min(range_3d, std::hypot(cpa_dist, dz)) - margin;
 
-  // Kapanma hizi (>0 ise yaklasiyoruz)
+  // Kapanma hizi (>0 ise yaklasiyoruz) ve ayni yonlu kuyruk yaklasmasi kontrolu
   const double closing_rate =
       (range_2d > 0.5) ? -((rn * (tgt_vn - own_vn) + re * (tgt_ve - own_ve)) / range_2d) : 0.0;
-  const bool really_closing = (closing_rate > cfg_.min_closing_rate_for_sep_ms) ||
-                              (range_3d < cfg_.separation_dist_m);
+  const double hdg_diff_rad = std::fabs(wrapPi(tgt_hdg_rad - own_hdg_rad));
+  const bool same_dir_tail = (hdg_diff_rad < geo::degToRad(60.0)) && (closing_rate < 10.0);
+
+  // Kafa kafaya / capraz geciste 3 s CPA erken acilir; ayni yonlu kuyruk takibinde ise
+  // hiz kontrolcusu zaten frenledigi icin yalnizca gercek yakin mesafede (<16 m) acilir.
+  const bool really_closing = same_dir_tail
+                                  ? ((range_3d < cfg_.tail_sep_max_range_m &&
+                                      closing_rate > cfg_.min_closing_rate_for_sep_ms) ||
+                                     (range_3d < cfg_.separation_dist_m))
+                                  : ((closing_rate > cfg_.min_closing_rate_for_sep_ms) ||
+                                     (range_3d < cfg_.separation_dist_m));
 
   if (!separation_ && worst_dist < cfg_.separation_dist_m && really_closing) {
     separation_ = true;

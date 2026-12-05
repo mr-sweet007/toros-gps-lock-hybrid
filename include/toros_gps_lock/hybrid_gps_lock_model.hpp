@@ -62,15 +62,16 @@ struct HybridConfig {
   double speed_gain{0.28};
   double turn_min_airspeed_ms{15.0};   // >25 deg yatista stol / yuk faktoru korumasi
 
-  // --- TECS Ongorulu Irtifa ve Belirsizlik Payli 4 s CPA Carpisma Onleme ---
+  // --- TECS Ongorulu Irtifa ve Belirsizlik Payli 3 s CPA Carpisma Onleme ---
   double alt_lead_s{1.5};
-  double cpa_horizon_s{4.0};
+  double cpa_horizon_s{3.0};
   double separation_dist_m{12.0};
   double separation_alt_m{12.0};
   double separation_uncertainty_gain{1.5};
   double separation_min_hold_s{5.0};
   double separation_release_factor{1.8};
   double min_closing_rate_for_sep_ms{1.5};  // Kuyrukta sabit 20m ucusunda gereksiz ayrismayi onler
+  double tail_sep_max_range_m{16.0};        // Ayni yonlu kuyruk yaklasmasinda erken dalisi onler
 };
 
 /// Hibrit modelin 20 Hz cikti komutu (dogrudan yatis + failsafe waypoint)
