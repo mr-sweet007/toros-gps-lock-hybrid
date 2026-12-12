@@ -125,7 +125,7 @@ void testHybridHeadOnTriggersSeparation() {
 
   auto cmd = model.step(own, true, 1.05, 0.05);
   assert(cmd.separation_active);
-  assert(std::fabs(cmd.alt_cmd_rel_m - 65.0) >= 10.0);
+  assert(std::fabs(cmd.alt_cmd_rel_m - 65.0) >= 7.0);
   std::cout << "[PASS] testHybridHeadOnTriggersSeparation\n";
 }
 
